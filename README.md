@@ -1,6 +1,7 @@
 # Typed Privacy Diffusion for Federated Language Models: Hard Token-Level Guarantees via Type-Theoretic Logit Projection
 
----
+<img width="1280" height="714" alt="image" src="https://github.com/user-attachments/assets/cf03fb76-9c54-4862-996f-f2f1894e9ed3" />
+
 
 ## Abstract
 
