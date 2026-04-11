@@ -80,12 +80,10 @@ class TestProjectLogits:
 
         project_logits(logits, pos_type, masks)
 
-        neg_inf = torch.finfo(logits.dtype).min
-
         # SENS positions (10–14): forbidden tokens (50–99) should be -inf
         for i in range(10, 15):
             for v in FORBIDDEN_IDS:
-                assert logits[i, v] == neg_inf, f"pos={i}, token={v}"
+                assert logits[i, v] == float('-inf'), f"pos={i}, token={v}"
 
     def test_reg_forbidden_tokens_neg_inf(self):
         """REG positions must have -inf for all non-allowed tokens."""
@@ -96,12 +94,10 @@ class TestProjectLogits:
 
         project_logits(logits, pos_type, masks)
 
-        neg_inf = torch.finfo(logits.dtype).min
-
         # REG positions (15–19): only tokens 0–9 allowed
         for i in range(15, 20):
             for v in range(10, VOCAB_SIZE):
-                assert logits[i, v] == neg_inf, f"pos={i}, token={v}"
+                assert logits[i, v] == float('-inf'), f"pos={i}, token={v}"
 
     def test_allowed_tokens_preserved(self):
         """Allowed tokens should keep their original logit values."""
@@ -172,12 +168,10 @@ class TestProjectLogits:
         positions = torch.tensor([10, 11])
         project_logits(logits, pos_type, masks, positions=positions)
 
-        neg_inf = torch.finfo(logits.dtype).min
-
         # These should be modified
         for i in [10, 11]:
             for v in FORBIDDEN_IDS:
-                assert logits[i, v] == neg_inf
+                assert logits[i, v] == float('-inf')
 
         # These should be unchanged (not in positions subset)
         for i in [12, 13, 14, 15, 16, 17, 18, 19]:
@@ -223,10 +217,9 @@ class TestProjectionEngine:
         logits = torch.randn(20, VOCAB_SIZE)
         engine.project(logits)
 
-        neg_inf = torch.finfo(logits.dtype).min
         for i in range(10, 15):
             for v in FORBIDDEN_IDS:
-                assert logits[i, v] == neg_inf
+                assert logits[i, v] == float('-inf')
 
 
 class TestProjectionPropertyBased:

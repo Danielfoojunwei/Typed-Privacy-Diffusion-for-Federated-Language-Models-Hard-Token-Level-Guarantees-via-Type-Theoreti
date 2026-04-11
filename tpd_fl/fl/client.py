@@ -95,6 +95,13 @@ class FLClientConfig:
     max_grad_norm: float = 1.0
     weight_decay: float = 0.01
     seed: Optional[int] = None
+    # DP-SGD parameters — when enabled, provides training-time privacy
+    # guarantees that complement TPD's inference-time guarantees.
+    dp_enabled: bool = False
+    dp_noise_multiplier: float = 1.0
+    dp_max_grad_norm: float = 1.0
+    dp_target_epsilon: Optional[float] = None
+    dp_target_delta: float = 1e-5
 
 
 # ---------------------------------------------------------------------------
@@ -221,6 +228,14 @@ class FLClient:
         for key in start_state:
             deltas[key] = end_state[key] - start_state[key]
 
+        # DP-SGD: add calibrated Gaussian noise to deltas for
+        # training-time differential privacy.  This complements TPD's
+        # inference-time guarantee: DP protects the training data from
+        # gradient-based reconstruction, while TPD prevents forbidden
+        # token emission at decode time.
+        if self.config.dp_enabled:
+            deltas = self._add_dp_noise(deltas)
+
         return deltas
 
     # ------------------------------------------------------------------
@@ -343,6 +358,56 @@ class FLClient:
 
         loss = F.cross_entropy(masked_logits, masked_targets)
         return loss
+
+    # ------------------------------------------------------------------
+    # DP-SGD support
+    # ------------------------------------------------------------------
+
+    def _add_dp_noise(
+        self,
+        deltas: Dict[str, torch.Tensor],
+    ) -> Dict[str, torch.Tensor]:
+        """Add calibrated Gaussian noise to adapter deltas for DP.
+
+        Implements the core mechanism of DP-SGD (Abadi et al., 2016):
+        clip the update norm and add Gaussian noise proportional to the
+        sensitivity and noise multiplier.
+
+        For a complete DP accounting, use Opacus or a dedicated DP
+        library to compute the actual (epsilon, delta) guarantee based
+        on the number of training steps, batch size, and dataset size.
+
+        Parameters
+        ----------
+        deltas : Dict[str, Tensor]
+            Adapter weight deltas from local training.
+
+        Returns
+        -------
+        Dict[str, Tensor]
+            Noisy deltas with DP guarantees.
+        """
+        # Compute global norm of deltas
+        total_norm_sq = sum(
+            d.float().norm() ** 2 for d in deltas.values()
+        )
+        total_norm = total_norm_sq.sqrt().item()
+
+        # Clip to dp_max_grad_norm
+        clip_coeff = min(1.0, self.config.dp_max_grad_norm / max(total_norm, 1e-8))
+
+        noisy_deltas: Dict[str, torch.Tensor] = {}
+        for key, delta in deltas.items():
+            clipped = delta * clip_coeff
+            # Add Gaussian noise: N(0, sigma^2 * C^2 * I)
+            # where C = dp_max_grad_norm, sigma = dp_noise_multiplier
+            noise_std = (
+                self.config.dp_noise_multiplier * self.config.dp_max_grad_norm
+            )
+            noise = torch.randn_like(clipped) * noise_std
+            noisy_deltas[key] = clipped + noise
+
+        return noisy_deltas
 
     # ------------------------------------------------------------------
     # Utilities

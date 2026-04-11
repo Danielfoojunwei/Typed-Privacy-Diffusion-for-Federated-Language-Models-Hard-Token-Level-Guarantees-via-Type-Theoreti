@@ -12,9 +12,11 @@ from multiple FL clients into a single global update:
   that applies Adam-style momentum and variance tracking to the
   aggregated pseudo-gradient.
 
-- **SecureAggStub**: placeholder for secure aggregation protocols
-  (e.g., Bonawitz et al., 2017).  In production this would integrate
-  with an MPC or HE backend; here it validates the interface.
+- **SecureAggStub**: **interface stub only** for secure aggregation
+  protocols (e.g., Bonawitz et al., 2017).  This performs plain-text
+  aggregation and does NOT provide any cryptographic guarantees.
+  A production deployment MUST replace this with a real MPC or HE
+  backend (e.g., CrypTen, TF Encrypted, or FATE).
 
 All functions operate on state dicts (``Dict[str, Tensor]``) so they
 are agnostic to the LoRA layer structure.

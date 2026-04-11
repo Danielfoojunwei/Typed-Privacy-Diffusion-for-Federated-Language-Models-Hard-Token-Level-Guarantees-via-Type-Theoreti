@@ -332,13 +332,13 @@ Future work should evaluate on tasks where models must reconstruct specific *non
 
 In our experiments, the verifier never triggered (0 rejections in 100 B5 samples). This is because our allowed sets already block all digit and PII-indicative tokens, making multi-token PII impossible to form. The verifier would add value with a more permissive projection---for example, if individual digit tokens were allowed but phone-number *patterns* were forbidden. Such a configuration would also produce non-zero B4-B5 differentiation.
 
-### 6.5 Novelty
+### 6.5 Novelty and Honest Scope
 
-1. **First type-theoretic privacy framework for diffusion LMs.** Prior constrained decoding targets autoregressive models. TPD is the first to formalise type-level privacy guarantees for diffusion, leveraging position-parallel generation.
+1. **First tag-based logit masking framework for diffusion LMs.** Prior constrained decoding targets autoregressive models. TPD is the first to apply per-position vocabulary restriction at each denoising step in diffusion, leveraging position-parallel generation. *Note:* We use "type" loosely to mean "position label with an associated allowed set." The mechanism does not constitute a type system in the formal PL sense (no subtyping, no inference, no typing judgments).
 
-2. **Strictly stronger than DP for token-level guarantees.** DP provides epsilon-bounded statistical guarantees. TPD provides exactly-zero probability---an absolute guarantee no epsilon can match. The two are complementary (DP for training, TPD for inference).
+2. **Complementary to DP, not a replacement.** DP provides epsilon-bounded statistical guarantees on *training-time* gradient information, protecting against membership inference, data reconstruction, and gradient leakage. TPD provides exactly-zero probability for forbidden tokens at *inference time*. These protect entirely different attack surfaces. **TPD does not protect training data.** DP does not control generated tokens. The two should be used together --- and we now provide optional DP-SGD support in `tpd_fl/fl/client.py`.
 
-3. **Parameter-independent safety.** No matter what the model weights are---original, fine-tuned, adversarially corrupted, or aggregated from Byzantine FL clients---the guarantee holds.
+3. **Parameter-independent token-level safety.** No matter what the model weights are---original, fine-tuned, adversarially corrupted, or aggregated from Byzantine FL clients---the projection guarantee holds for the specific token classes it blocks. *Caveat:* this guarantee is conditioned on (a) correct span typing and (b) the allowed-set design. Information can still leak through the *choice* of allowed tokens.
 
 4. **Closed-form utility bound.** `D_KL = -log Z_i` provides an information-theoretic characterisation of the privacy-utility trade-off per position.
 
@@ -348,9 +348,9 @@ In our experiments, the verifier never triggered (0 rejections in 100 B5 samples
 
 ## 7 Limitations
 
-We identify nine limitations that should be considered when interpreting our results:
+We identify twelve limitations that should be considered when interpreting our results:
 
-1. **Type assignment accuracy.** Formal guarantees are conditioned on the span typer's correctness. If the typer fails to detect a sensitive span (e.g., novel PII formats not covered by regex), that span is typed as PUB and receives no restriction.
+1. **Type assignment accuracy.** Formal guarantees are conditioned on the span typer's correctness. If the typer fails to detect a sensitive span (e.g., novel PII formats not covered by regex), that span is typed as PUB and receives no restriction. The default typer uses only 6 regex patterns and cannot detect names, dates of birth, or other semantic PII. We now provide optional NER backends (`SpanTyper(use_ner=True)`) to mitigate this.
 
 2. **Allowed-set design.** If a forbidden token is inadvertently included in `A(tau_i)`, projection will not block it. Domain-specific deployments may require custom allowed sets beyond our default construction.
 
@@ -362,11 +362,17 @@ We identify nine limitations that should be considered when interpreting our res
 
 6. **Evaluation model scale.** MDLM-OWT (170M params) is a legitimate diffusion model but is modestly sized and not fine-tuned on PII-containing data. Exact PII leakage is 0% for all baselines because the model has never seen benchmark PII values. Evaluation on PII-fine-tuned models or larger diffusion LMs (LLaDA 8B, LLaDA2.1 16B) would strengthen the empirical validation.
 
-7. **Synthetic benchmark.** The 100-sample benchmark uses programmatically generated PII and template-based text. Real-world PII distributions and writing styles may differ.
+7. **Synthetic benchmark.** The 100-sample benchmark uses programmatically generated PII and template-based text. Real-world PII distributions and writing styles may differ. The same regex patterns are used for benchmark generation, PII detection, and leakage evaluation, which creates a circular validation concern.
 
-8. **Floating-point arithmetic.** Proofs assume `exp(-inf) = 0`. The implementation uses `torch.finfo(dtype).min`, yielding `exp(finfo.min) = 0.0` exactly under IEEE 754. No known hardware violates this.
+8. **Floating-point arithmetic.** Proofs assume `exp(-inf) = 0`. The implementation now uses `float('-inf')` directly (IEEE 754 negative infinity), so `exp(-inf) = 0.0` is exact by the IEEE 754 standard.
 
 9. **Side channels.** Guarantees concern the sampled token sequence only and do not address side-channel leakage through timing, memory access patterns, or gradient information. DP-SGD should be used in conjunction for comprehensive privacy.
+
+10. **Information leakage through allowed tokens.** Even with perfect projection, the model's *choice* among allowed tokens can leak information about the true PII. For example, a name-typed position may correctly emit "John" since alphabetic tokens are allowed. We now provide information-theoretic leakage measurement (`tpd_fl/eval/info_leakage.py`) to quantify this residual channel.
+
+11. **FL evaluation uses toy models.** The FL server's CLI entry point uses a 2-layer MLP (`SimpleLM`), not a real language model. The FL integration has not been end-to-end validated on a real diffusion LM with real federated data partitions.
+
+12. **No real privacy baselines.** The evaluation compares TPD ablations (B0--B5) but does not compare against DP-SGD, PATE, Presidio, or other established privacy mechanisms on the same data.
 
 ---
 
