@@ -34,12 +34,15 @@ from tpd_fl.eval.baselines import (
     BaselineRunner,
     B0_unprotected,
     B1_posthoc_redaction,
+    B1b_presidio_redaction,
     B2_ar_logit_mask,
     B3_tpd_projection,
     B4_tpd_projection_schedule,
     B5_tpd_full,
     B6_fl_only,
     B7_tpd_fl,
+    B8_dp_tpd,
+    B9_tpd_multitoken,
     run_baselines,
     # Backward-compatible aliases
     B3_tpd_projection_only,
@@ -47,14 +50,30 @@ from tpd_fl.eval.baselines import (
     B6_tpd_fl as _B6_tpd_fl_compat,
     B7_tpd_fl_typed,
 )
-from tpd_fl.eval.benchgen import BenchmarkGenerator
-from tpd_fl.eval.plots import (
-    plot_leakage_bar,
-    plot_utility_vs_leakage,
-    plot_z_distribution,
-    plot_runtime_vs_utility,
-    plot_fl_convergence,
+from tpd_fl.eval.info_leakage import InformationLeakageEvaluator, InfoLeakageMetrics
+from tpd_fl.eval.real_data import (
+    load_conll_bio,
+    load_enron_emails,
+    load_wiki_rewrite,
+    RealWorldBenchmarkGenerator,
 )
+from tpd_fl.eval.benchgen import BenchmarkGenerator
+
+try:
+    from tpd_fl.eval.plots import (
+        plot_leakage_bar,
+        plot_utility_vs_leakage,
+        plot_z_distribution,
+        plot_runtime_vs_utility,
+        plot_fl_convergence,
+    )
+except ImportError:
+    # matplotlib is an optional dependency; plots are not available
+    plot_leakage_bar = None
+    plot_utility_vs_leakage = None
+    plot_z_distribution = None
+    plot_runtime_vs_utility = None
+    plot_fl_convergence = None
 
 
 def __getattr__(name):

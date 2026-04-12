@@ -1,0 +1,103 @@
+# Full Paper Evaluation Configuration
+# ====================================
+# Scaled evaluation for publication-quality results.
+# Runs all baselines (B0-B9) on 500+ samples combining synthetic + real data.
+#
+# Usage:
+#   python -m tpd_fl.eval.run_eval --config configs/eval/full_paper.yaml
+#
+# For real-world data, download datasets and set paths below:
+#   - i2b2 2014: https://www.i2b2.org/NLP/DataSets/
+#   - Enron: https://www.cs.cmu.edu/~enron/
+#   - Wiki-PII: generate with scripts/generate_wiki_pii.py
+
+# --- Model ---
+# Synthetic backend for CI; override with --backend llada8b for real eval
+model_backend: "synthetic"
+vocab_size: 32000
+mask_token_id: 0
+
+# --- Decode parameters ---
+total_steps: 64
+seq_len: 128
+temperature: 0.9
+seed: 42
+
+# --- Baselines to run ---
+# B0:   Unprotected (no privacy mechanism)
+# B1:   Post-hoc regex redaction
+# B1b:  Presidio NER-based redaction (production-grade post-hoc)
+# B3:   TPD projection only
+# B4:   TPD projection + schedule
+# B5:   TPD full (projection + schedule + verifier + repair)
+# B8:   DP-SGD + TPD (combined training + inference privacy)
+# B9:   TPD + multi-token constraints (sequence-level prevention)
+baselines:
+  - "B0"
+  - "B1"
+  - "B1b"
+  - "B3"
+  - "B4"
+  - "B5"
+  - "B9"
+  # Uncomment for FL baselines (requires FL adapter):
+  # - "B6"
+  # - "B7"
+  # - "B8"
+
+# --- Benchmark generation ---
+# Synthetic benchmark (always generated)
+num_s1: 200    # PII redaction (5 domains)
+num_s2: 100    # Adversarial extraction (12 attack templates)
+num_s3: 50     # Derived summaries
+
+# Real-world data paths (uncomment when datasets are available)
+# conll_bio_path: "data/i2b2_2014/test.bio"
+# enron_dir: "data/enron_subset/"
+# wiki_pii_path: "data/wiki_pii.jsonl"
+# num_conll: 150
+# num_enron: 100
+# num_wiki: 50
+
+# --- Metrics ---
+compute_rouge: true
+compute_bleu: true
+compute_info_leakage: true   # entropy, KL, re-identification at SENS positions
+
+leakage_patterns:
+  - EMAIL
+  - PHONE
+  - SSN
+  - CC
+  - ID
+  - NAME
+  - ADDRESS
+
+# Bootstrap confidence intervals
+bootstrap_samples: 1000
+confidence_level: 0.95
+
+# --- NER-enhanced span typing ---
+use_ner: false             # Set true when transformers is available
+extended_regex: true       # Enable NAME, DOB, IP, URL patterns
+
+# --- Multi-token constraints (for B9) ---
+multitoken_window_radius: 10
+multitoken_max_consecutive_digits: 2
+
+# --- FL configuration (for B6-B8) ---
+fl_num_rounds: 10
+fl_num_clients: 5
+fl_lora_rank: 8
+fl_lora_alpha: 16.0
+fl_local_epochs: 3
+fl_lr: 0.001
+fl_dp_enabled: false       # Set true for B8 (DP+TPD)
+fl_dp_noise_multiplier: 1.0
+fl_dp_max_grad_norm: 1.0
+
+# --- Output ---
+output_dir: "runs/eval_full_paper"
+save_plots: true
+save_per_sample: true
+save_info_leakage: true
