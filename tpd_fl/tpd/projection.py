@@ -1,10 +1,11 @@
 """
 Logits Projection — support restriction Π_{A(τ_i)}.
 
-The projection engine sets logits for forbidden tokens to −∞ (or
-``finfo.min`` for numerical safety).  This is the **hard guarantee**
-at the core of TPD: after projection, sampling from the resulting
-distribution *cannot* produce a forbidden token.
+The projection engine sets logits for forbidden tokens to ``-inf``
+(IEEE 754 negative infinity).  This is the **hard guarantee** at the
+core of TPD: after projection, sampling from the resulting distribution
+*cannot* produce a forbidden token because ``exp(-inf) = 0`` exactly
+in IEEE 754 arithmetic.
 
 The implementation groups positions by SpanType so that a single
 ``masked_fill_`` call handles all positions of each type, yielding
@@ -45,13 +46,13 @@ def project_logits(
     Returns
     -------
     logits : same tensor, modified in-place with forbidden entries set
-        to ``finfo.min``.
+        to ``-inf`` (IEEE 754 negative infinity).
 
     Guarantee
     ---------
     For every position *i* with type τ_i ∈ SENSITIVE_TYPES and every
-    token *v* ∉ A(τ_i):  ``softmax(logits)[i, v] == 0`` after
-    projection (up to floating-point flush).
+    token *v* ∉ A(τ_i):  ``softmax(logits)[i, v] == 0`` exactly after
+    projection, because ``exp(-inf) = 0`` in IEEE 754.
     """
     batched = logits.dim() == 3
     if batched:
@@ -60,7 +61,7 @@ def project_logits(
         L, V = logits.shape
         B = None
 
-    neg_inf = torch.finfo(logits.dtype).min
+    neg_inf = float('-inf')
 
     # Group positions by type for efficient masked_fill
     type_to_indices: Dict[SpanType, List[int]] = defaultdict(list)

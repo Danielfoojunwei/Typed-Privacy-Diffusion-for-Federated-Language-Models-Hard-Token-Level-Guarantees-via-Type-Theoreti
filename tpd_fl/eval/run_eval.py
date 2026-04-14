@@ -44,19 +44,27 @@ from tpd_fl.eval.baselines import (
     B5_tpd_full,
     B6_fl_only,
     B7_tpd_fl,
+    B1b_presidio_redaction,
+    B8_dp_tpd,
+    B9_tpd_multitoken,
     # Backward-compatible aliases
     B3_tpd_projection_only,
     B5_tpd_schedule_repair,
     B6_tpd_fl as B6_tpd_fl_compat,
     B7_tpd_fl_typed,
 )
-from tpd_fl.eval.plots import (
-    plot_leakage_bar,
-    plot_utility_vs_leakage,
-    plot_z_distribution,
-    plot_runtime_vs_utility,
-    plot_fl_convergence,
-)
+
+try:
+    from tpd_fl.eval.plots import (
+        plot_leakage_bar,
+        plot_utility_vs_leakage,
+        plot_z_distribution,
+        plot_runtime_vs_utility,
+        plot_fl_convergence,
+    )
+    _PLOTS_AVAILABLE = True
+except ImportError:
+    _PLOTS_AVAILABLE = False
 
 
 # ---------------------------------------------------------------------------
@@ -126,9 +134,25 @@ class EvalConfig:
 
 
 def load_eval_config(path: str) -> EvalConfig:
-    """Load evaluation configuration from a YAML file."""
+    """Load evaluation configuration from a YAML file.
+
+    Handles legacy key aliases (e.g., ``model_backend`` → ``backend``)
+    and silently ignores keys not present in :class:`EvalConfig`.
+    """
+    # Legacy key → EvalConfig field aliases
+    _KEY_ALIASES = {
+        "model_backend": "backend",
+        "save_plots": "generate_plots",
+    }
+
     with open(path) as f:
         raw = yaml.safe_load(f) or {}
+
+    # Apply aliases
+    for old_key, new_key in _KEY_ALIASES.items():
+        if old_key in raw and new_key not in raw:
+            raw[new_key] = raw.pop(old_key)
+
     valid_fields = set(EvalConfig.__dataclass_fields__.keys())
     filtered = {k: v for k, v in raw.items() if k in valid_fields}
     return EvalConfig(**filtered)
@@ -404,6 +428,10 @@ class EvalRunner:
 
     def generate_plots(self) -> None:
         """Generate all evaluation plots and save to the output directory."""
+        if not _PLOTS_AVAILABLE:
+            print("[TPD+FL Eval]   Skipping plots (matplotlib not installed)")
+            return
+
         if self._aggregated_metrics is None:
             self.compute_metrics()
 

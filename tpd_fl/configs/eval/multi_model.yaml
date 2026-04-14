@@ -1,0 +1,61 @@
+# Multi-Model Evaluation Configuration
+# =====================================
+# Runs the core baselines across multiple diffusion model backends to
+# validate that TPD guarantees hold across architectures and scales.
+#
+# This config is designed to be run once per backend:
+#
+#   python -m tpd_fl.eval.run_eval --config configs/eval/multi_model.yaml --backend synthetic
+#   python -m tpd_fl.eval.run_eval --config configs/eval/multi_model.yaml --backend llada8b
+#   python -m tpd_fl.eval.run_eval --config configs/eval/multi_model.yaml --backend llada2
+#
+# Results are saved to separate output directories per backend.
+
+# --- Model ---
+# Override with --backend flag
+model_backend: "synthetic"
+vocab_size: 32000
+mask_token_id: 0
+
+# --- Decode parameters ---
+total_steps: 64
+seq_len: 128
+temperature: 0.9
+seed: 42
+
+# --- Baselines ---
+# Core comparison set: unprotected, post-hoc, TPD projection, TPD full
+baselines:
+  - "B0"
+  - "B1"
+  - "B3"
+  - "B5"
+  - "B9"
+
+# --- Benchmark ---
+num_s1: 100
+num_s2: 60
+num_s3: 40
+
+# --- Metrics ---
+compute_rouge: true
+compute_bleu: true
+compute_info_leakage: true
+bootstrap_samples: 1000
+
+leakage_patterns:
+  - EMAIL
+  - PHONE
+  - SSN
+  - CC
+  - ID
+
+# --- NER ---
+use_ner: false
+extended_regex: true
+
+# --- Output ---
+# Append backend name to output dir (handled by run_eval.py)
+output_dir: "runs/eval_multi_model"
+save_plots: true
+save_per_sample: true

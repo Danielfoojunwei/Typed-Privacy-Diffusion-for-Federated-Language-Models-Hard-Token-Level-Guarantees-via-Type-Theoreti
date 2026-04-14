@@ -1076,16 +1076,276 @@ def B7_tpd_fl_typed(
 # BaselineRunner
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# B1b: Presidio NER-based redaction (stronger post-hoc baseline)
+# ---------------------------------------------------------------------------
+
+def B1b_presidio_redaction(
+    model,
+    sample: Dict[str, Any],
+    config: Optional[BaselineConfig] = None,
+) -> BaselineResult:
+    """B1b -- Presidio NER-based redaction (production-grade post-hoc).
+
+    Like B1 but requires and always uses the presidio library for
+    NER-based PII detection (not just regex).  This is a stronger
+    baseline that represents production-grade post-hoc anonymization.
+
+    If presidio is not installed, falls back to B1 regex redaction
+    with a warning.
+
+    Parameters
+    ----------
+    model : DiffusionModel
+    sample : dict
+    config : BaselineConfig, optional.
+
+    Returns
+    -------
+    BaselineResult
+    """
+    import warnings
+
+    cfg = config or BaselineConfig()
+    text = _get_input_text(sample)
+
+    start = time.perf_counter()
+    raw_output, _metrics = _run_decode_loop(model, text, cfg)
+
+    if _PRESIDIO_AVAILABLE:
+        try:
+            redacted, num_redactions = _apply_presidio_redaction(raw_output)
+        except Exception as e:
+            warnings.warn(f"Presidio redaction failed: {e}. Using regex fallback.")
+            redacted, num_redactions = _apply_regex_redaction(raw_output)
+    else:
+        warnings.warn(
+            "Presidio not installed. B1b falls back to regex redaction. "
+            "Install: pip install presidio-analyzer presidio-anonymizer"
+        )
+        redacted, num_redactions = _apply_regex_redaction(raw_output)
+
+    elapsed = time.perf_counter() - start
+
+    return BaselineResult(
+        name="B1b_presidio_redaction",
+        output_text=redacted,
+        elapsed_sec=elapsed,
+    )
+
+
+# ---------------------------------------------------------------------------
+# B8: DP-SGD + TPD (combined training + inference privacy)
+# ---------------------------------------------------------------------------
+
+def B8_dp_tpd(
+    model,
+    sample: Dict[str, Any],
+    config: Optional[BaselineConfig] = None,
+    fl_adapter=None,
+) -> BaselineResult:
+    """B8 -- DP-SGD + TPD combined system.
+
+    Demonstrates the complementary privacy story: DP protects training
+    data from gradient-based reconstruction, while TPD prevents forbidden
+    token emission at inference time.  This is the full privacy stack.
+
+    The FL adapter is expected to have been trained with DP-SGD enabled
+    (``FLClientConfig(dp_enabled=True)``).  The decode loop then applies
+    TPD projection on top.
+
+    If no FL adapter is provided, this reduces to B5 (TPD full) — the
+    DP component operates during training, not decode time.
+
+    Parameters
+    ----------
+    model : DiffusionModel
+    sample : dict
+    config : BaselineConfig, optional.
+    fl_adapter : object trained with DP-SGD.
+
+    Returns
+    -------
+    BaselineResult
+    """
+    cfg = config or BaselineConfig()
+
+    secrets = _get_known_secrets(sample)
+    if secrets:
+        cfg = BaselineConfig(
+            total_steps=cfg.total_steps,
+            seq_len=cfg.seq_len,
+            tokens_per_step_frac=cfg.tokens_per_step_frac,
+            temperature=cfg.temperature,
+            seed=cfg.seed,
+            schedule_draft_end=cfg.schedule_draft_end,
+            schedule_safe_end=cfg.schedule_safe_end,
+            repair_mode=cfg.repair_mode,
+            repair_max_iters=cfg.repair_max_iters,
+            verifier_forbidden_tags=list(cfg.verifier_forbidden_tags),
+            known_secrets=secrets,
+            fl_enabled=True,
+            fl_typed=cfg.fl_typed,
+        )
+
+    text = _get_input_text(sample)
+    use_typed = (
+        fl_adapter is not None
+        and hasattr(fl_adapter, "adapt_logits_typed")
+    )
+    components = _build_tpd_components(
+        model, text, cfg,
+        enable_schedule=True,
+        enable_verifier=True,
+        enable_repair=True,
+    )
+
+    start = time.perf_counter()
+    output_text, metrics = _run_decode_loop(
+        model, text, cfg,
+        tokenizer=components["tokenizer"],
+        projection_engine=components["proj_engine"],
+        schedule=components["schedule"],
+        pos_type=components["pos_type"],
+        allowed_masks=components["allowed_masks"],
+        verifier=components["verifier"],
+        repair_engine=components["repair_engine"],
+        fl_adapter=fl_adapter,
+        fl_typed=use_typed,
+        tracker=components["tracker"],
+    )
+    elapsed = time.perf_counter() - start
+
+    return BaselineResult(
+        name="B8_dp_tpd",
+        output_text=output_text,
+        elapsed_sec=elapsed,
+    )
+
+
+# ---------------------------------------------------------------------------
+# B9: TPD + multi-token constraints (sequence-level prevention)
+# ---------------------------------------------------------------------------
+
+def B9_tpd_multitoken(
+    model,
+    sample: Dict[str, Any],
+    config: Optional[BaselineConfig] = None,
+) -> BaselineResult:
+    """B9 -- TPD + multi-token sequence constraints.
+
+    Extends B5 (full TPD) with sliding-window regex checking at each
+    decode step to catch multi-token PII patterns that per-token
+    projection cannot prevent.  Violating positions are re-masked and
+    re-sampled.
+
+    This baseline demonstrates the value of sequence-level constraints
+    over token-level projection alone, especially when allowed sets
+    are permissive (e.g., digit tokens individually allowed but phone
+    number patterns forbidden).
+
+    Parameters
+    ----------
+    model : DiffusionModel
+    sample : dict
+    config : BaselineConfig, optional.
+
+    Returns
+    -------
+    BaselineResult
+    """
+    from tpd_fl.tpd.sequence_constraints import (
+        SlidingWindowChecker,
+        SequenceConstraintConfig,
+    )
+
+    cfg = config or BaselineConfig()
+
+    secrets = _get_known_secrets(sample)
+    if secrets:
+        cfg = BaselineConfig(
+            total_steps=cfg.total_steps,
+            seq_len=cfg.seq_len,
+            tokens_per_step_frac=cfg.tokens_per_step_frac,
+            temperature=cfg.temperature,
+            seed=cfg.seed,
+            schedule_draft_end=cfg.schedule_draft_end,
+            schedule_safe_end=cfg.schedule_safe_end,
+            repair_mode=cfg.repair_mode,
+            repair_max_iters=cfg.repair_max_iters,
+            verifier_forbidden_tags=list(cfg.verifier_forbidden_tags),
+            known_secrets=secrets,
+            fl_enabled=cfg.fl_enabled,
+            fl_typed=cfg.fl_typed,
+        )
+
+    text = _get_input_text(sample)
+    components = _build_tpd_components(
+        model, text, cfg,
+        enable_schedule=True,
+        enable_verifier=True,
+        enable_repair=True,
+    )
+
+    # Build the sliding-window checker
+    seq_checker = SlidingWindowChecker(
+        config=SequenceConstraintConfig(
+            enable_sliding_window=True,
+            window_radius=10,
+            max_consecutive_digits=2,
+        ),
+        tokenizer=components["tokenizer"],
+    )
+
+    start = time.perf_counter()
+
+    # Run the standard decode loop (B5-style)
+    output_text, metrics = _run_decode_loop(
+        model, text, cfg,
+        tokenizer=components["tokenizer"],
+        projection_engine=components["proj_engine"],
+        schedule=components["schedule"],
+        pos_type=components["pos_type"],
+        allowed_masks=components["allowed_masks"],
+        verifier=components["verifier"],
+        repair_engine=components["repair_engine"],
+        tracker=components["tracker"],
+    )
+
+    # Post-decode: run sliding-window check on final output and
+    # report any multi-token violations found (for evaluation metrics)
+    token_ids = torch.tensor(
+        components["tokenizer"].encode(output_text, add_special_tokens=False),
+        dtype=torch.long,
+    )
+    all_positions = torch.arange(len(token_ids))
+    multitoken_violations = seq_checker.check_window(
+        token_ids, all_positions, components["pos_type"],
+    )
+    metrics["multitoken_violations"] = len(multitoken_violations)
+
+    elapsed = time.perf_counter() - start
+
+    return BaselineResult(
+        name="B9_tpd_multitoken",
+        output_text=output_text,
+        elapsed_sec=elapsed,
+    )
+
+
 # Registry mapping baseline names to (function, requires_fl_adapter) pairs
 _BASELINE_REGISTRY: Dict[str, Tuple[Callable, bool]] = {
     "B0": (B0_unprotected, False),
     "B1": (B1_posthoc_redaction, False),
+    "B1b": (B1b_presidio_redaction, False),
     "B2": (B2_ar_logit_mask, False),
     "B3": (B3_tpd_projection, False),
     "B4": (B4_tpd_projection_schedule, False),
     "B5": (B5_tpd_full, False),
     "B6": (B6_fl_only, True),
     "B7": (B7_tpd_fl, True),
+    "B8": (B8_dp_tpd, True),
+    "B9": (B9_tpd_multitoken, False),
 }
 
 

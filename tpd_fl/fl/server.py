@@ -461,13 +461,23 @@ def main():
     batch_size = cfg.get("batch_size", 4)
     output_dir = args.output_dir or cfg.get("output_dir", "runs/fl")
 
-    # Build a simple model for simulation
-    # Use small vocab for CLI demo (char-level data fits in 256)
+    # Build model for simulation.
+    # WARNING: SimpleLM is a toy 2-layer MLP used ONLY for interface
+    # testing and CI smoke tests.  It is NOT a language model and does
+    # NOT validate TPD+FL on real diffusion LMs.  For real evaluation,
+    # use a proper DiffusionBackend (e.g., MDLM-OWT, LLaDA) via the
+    # --model flag or config.  See tpd_fl/model/ for available backends.
     vocab_size = min(cfg.get("vocab_size", 32000), 512)
     embed_dim = 32
 
     class SimpleLM(nn.Module):
-        """Minimal LM for FL simulation."""
+        """Toy 2-layer MLP for FL interface testing ONLY.
+
+        This is NOT a language model.  It has no attention, no
+        transformer layers, and no diffusion.  It exists solely to
+        validate the FL client/server protocol.  Real evaluation
+        requires a proper DiffusionBackend.
+        """
         def __init__(self):
             super().__init__()
             self.embedding = nn.Embedding(vocab_size, embed_dim)

@@ -104,7 +104,7 @@ class TestFLProjectionInvariance:
         project_logits(logits, pos_type, masks)
 
         # Verify: no forbidden token should have non-neg-inf logit at SENS/REG
-        neg_inf = torch.finfo(logits.dtype).min
+        neg_inf = float('-inf')
         for i in range(10, 15):  # SENS
             for v in FORBIDDEN_IDS:
                 assert logits[i, v] == neg_inf, f"SENS pos {i}, token {v}"
@@ -195,7 +195,7 @@ class TestFedAvgPreservesProjection:
         project_logits(logits, pos_type, masks)
 
         # Verify
-        neg_inf = torch.finfo(logits.dtype).min
+        neg_inf = float('-inf')
         for i in range(10, 15):
             for v in FORBIDDEN_IDS:
                 assert logits[i, v] == neg_inf
@@ -232,7 +232,7 @@ class TestFedAvgPreservesProjection:
         logits = output.logits[0]
         project_logits(logits, pos_type, masks)
 
-        neg_inf = torch.finfo(logits.dtype).min
+        neg_inf = float('-inf')
         for i in range(10, 15):
             for v in FORBIDDEN_IDS:
                 assert logits[i, v] == neg_inf
@@ -303,7 +303,7 @@ class TestFLClientTraining:
         logits = output.logits[0]
         project_logits(logits, pos_type, masks)
 
-        neg_inf = torch.finfo(logits.dtype).min
+        neg_inf = float('-inf')
         for i in range(10, 15):
             for v in FORBIDDEN_IDS:
                 assert logits[i, v] == neg_inf
@@ -353,7 +353,7 @@ class TestFLServerIntegration:
         logits = output.logits[0]
         project_logits(logits, pos_type, masks)
 
-        neg_inf = torch.finfo(logits.dtype).min
+        neg_inf = float('-inf')
         for i in range(10, 15):
             for v in FORBIDDEN_IDS:
                 assert logits[i, v] == neg_inf
